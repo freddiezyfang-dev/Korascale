@@ -33,7 +33,7 @@ Use half-open calendar ranges `[start, end)` for the MDH-01 date-range field. Pr
 
 - A reported numeric zero is valid when the field and reporting rules support it. A missing cell has a null value and a reason. An absent row alone supplies no measurement. A withheld or suppressed cell carries its state and no exact value. A censored value retains its inequality and bound. An explicit Trends index of zero retains the reported index and a low-volume/scale caveat.
 - Measurement basis records measured, provider-estimated, normalized index, derived, or qualitative. Store source precision, rounding and methodology separately from completeness. Use `complete_for_scope`, `partial` or `unknown` for completeness, and `accepted`, `qualified` or `quarantined` for quality. Only accepted or explicitly qualified data can enter published analytical views. Quarantined candidates stay outside the current revision stream.
-- A present numeric value must match the dictionary unit and domain. Censored and missing states cannot acquire exact numeric values in storage. Evidence records require a passage locator and text or a rights-permitted paraphrase. Monetary metrics require a declared ISO currency and amount basis. The V1 measures use no currency. Cross-platform comparisons require an explicit reviewed equivalence of grain, population, source definition, period, scope and measurement basis.
+- A present numeric value must match the dictionary unit and domain. Censored and missing states cannot acquire exact numeric values in storage. Evidence records require a passage locator and text or a rights-permitted paraphrase. Monetary metrics require a declared ISO currency and amount basis. The initial nine measures use no currency. The amended monetary contracts require an explicit valuation basis. Cross-platform comparisons require an explicit reviewed equivalence of grain, population, source definition, period, scope and measurement basis.
 
 ### Identity, corrections and concurrency
 
@@ -86,6 +86,8 @@ MDH-02 development is approved on disposable local PostgreSQL. MDH-01 production
 The planned research markets are the United States, United Kingdom, Germany, France, Italy, Australia, Singapore, Malaysia, South Korea and Japan. The initial keyword list is China travel, China tours, Private China tours, China family tours, Luxury China tours, China itinerary, China business travel, China DMC, China MICE and China corporate events. These are research selections. Five years is the proposed lookback, subject to the selected provider's actual coverage. Preserve original keyword, local-language equivalent, language tag, platform, targeting and matching policy. No demand estimates or market ranks have been established.
 
 The first GSC pilot uses finalized property-level data by date. Future report scopes may group by country, query, page, device, query and page, or country and query. Preserve actual group names, their members, aggregation mode, filters, property, search type and reporting calendar in identity. GA4 first-user, session and event attribution are separate scopes. Source-specific methods and metric versions must be reviewed before quantitative comparisons.
+
+The pending 029 implementation maps these logical contracts to registered series, reviewed artifact manifests, immutable revisions and receipts. [Physical schema, permissions and acceptance results](MDH-02-implementation.md)
 
 ## Stacked review order
 
