@@ -1,4 +1,5 @@
-import { INQUIRY_HONEYPOT_FIELD } from '@/lib/inquiries/honeypot';
+import { onInquiryCreated } from '@/lib/analytics/client';
+import { INQUIRY_HONEYPOT_FIELD, isHoneypotTriggered } from '@/lib/inquiries/honeypot';
 import type { CreateInquiryInput } from '@/lib/inquiries/types';
 
 import {
@@ -21,6 +22,7 @@ export async function submitInquiryClient(
     [INQUIRY_HONEYPOT_FIELD]: honeypotValue,
   };
 
+  const confirmLead = onInquiryCreated(payload.intent);
   let response: Response;
   try {
     response = await fetch('/api/inquiries', {
@@ -42,6 +44,10 @@ export async function submitInquiryClient(
   if (response.status === 201 && data.success === true) {
     if (!shouldShowInquirySuccess(data.notificationStatus)) {
       return { status: 'error', message: GENERIC_INQUIRY_ERROR };
+    }
+    // The API also returns a decoy 201 when its shared honeypot predicate matches.
+    if (!isHoneypotTriggered(body) && ['sent', 'failed', 'skipped'].includes(data.notificationStatus ?? '')) {
+      confirmLead(data.submissionId);
     }
     return { status: 'success', submissionId: data.submissionId };
   }

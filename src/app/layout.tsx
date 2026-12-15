@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "react-quill-new/dist/quill.snow.css";
+import { AnalyticsConsent } from '@/components/analytics/AnalyticsConsent';
 import Header from "@/components/layout/Header";
 import NavMenu from "@/components/layout/NavMenu";
 import NavigationProgress from "@/components/layout/NavigationProgress";
@@ -96,6 +97,7 @@ export default function RootLayout({
 						</HotelManagementProvider>
 					</OrderManagementProvider>
 				</UserProvider>
+				<AnalyticsConsent />
 			</body>
 		</html>
 	);

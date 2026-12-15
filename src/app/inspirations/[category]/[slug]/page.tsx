@@ -1,3 +1,4 @@
+import { AnalyticsContent } from '@/components/analytics/AnalyticsContent';
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import ArticleDetailServerSections from './ArticleDetailServerSections';
@@ -164,6 +165,7 @@ export default async function ArticleDetailPage({ params }: PageProps) {
 				type="application/ld+json"
 				dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }}
 			/>
+			<AnalyticsContent kind="inspiration" slug={article.slug} category={categorySlug} id={String(article.id)} />
 			<ArticleDetailServerSections
 				article={article}
 				categorySlug={categorySlug}

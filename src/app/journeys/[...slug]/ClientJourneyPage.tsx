@@ -1,5 +1,6 @@
 'use client';
 
+import { inquiryClick } from '@/lib/analytics/client';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -767,6 +768,7 @@ export default function ClientJourneyPage({
 
   const handleRequestJourney = (payload: JourneyInquiryClickPayload) => {
     if (!safeJourney) return;
+    inquiryClick('journey_request', 'journey_detail');
     setJourneyInquirySelection(payload);
     setJourneyInquiryOpen(true);
   };

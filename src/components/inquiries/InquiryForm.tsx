@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { Button, Heading, Text } from '@/components/common';
+import { inquiryStart } from '@/lib/analytics/client';
 import { INQUIRY_HONEYPOT_FIELD } from '@/lib/inquiries/honeypot';
 
 import { CORPORATE_REQUIRED_SERVICES, EMPTY_INQUIRY_FORM_VALUES } from './inquiryFormConfig';
@@ -85,6 +86,7 @@ export function InquiryForm({
   onClose,
 }: InquiryFormProps) {
   const formId = useId();
+  const started = useRef(false);
   const [values, setValues] = useState<InquiryFormValues>(EMPTY_INQUIRY_FORM_VALUES);
   const [fieldErrors, setFieldErrors] = useState<InquiryClientFieldErrors>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -107,6 +109,7 @@ export function InquiryForm({
     setSubmissionId(null);
     setLastSuccessfulPayload(null);
     setHoneypot('');
+    started.current = false;
   }, [resetKey, config.variant, initialValues?.name, initialValues?.email, initialValues?.phone, journeyRequestMeta?.preferredDate]);
 
   const updateField = useCallback((field: InquiryFormFieldKey, value: string | string[]) => {
@@ -222,6 +225,12 @@ export function InquiryForm({
 
   return (
     <form
+      onChangeCapture={(event) => {
+        const field = event.target as HTMLInputElement;
+        if (!started.current && field.name !== INQUIRY_HONEYPOT_FIELD) {
+          started.current = inquiryStart(context.intent);
+        }
+      }}
       onSubmit={handleSubmit}
       className={`inquiry-form relative space-y-5 text-left ${className ?? ''}`}
       noValidate

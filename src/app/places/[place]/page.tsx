@@ -1,5 +1,6 @@
 'use client';
 
+import { AnalyticsContent } from '@/components/analytics/AnalyticsContent';
 import { useParams } from 'next/navigation';
 import { useMemo } from 'react';
 import { useJourneyManagement } from '@/context/JourneyManagementContext';
@@ -486,6 +487,7 @@ export default function PlacePage() {
 
   return (
     <main className="min-h-screen bg-white">
+      {Object.prototype.hasOwnProperty.call(placeMetadata, placeSlug) && <AnalyticsContent kind="place" slug={placeSlug} />}
       {/* Component A: Split Hero Banner */}
       <SplitHeroBanner
         image={placeMeta.image}

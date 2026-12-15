@@ -1,5 +1,6 @@
 'use client';
 
+import { AnalyticsContent } from '@/components/analytics/AnalyticsContent';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import Link from "next/link";
@@ -363,6 +364,7 @@ export default function RegionDestinationsPage() {
 
   return (
     <main className="min-h-screen bg-white">
+      {Object.prototype.hasOwnProperty.call(regionMap, region) && <AnalyticsContent kind="destination" slug={region} />}
       {/* Hero Banner 容器：必须有 overflow-hidden */}
       <Section background="primary" padding="none" className="relative h-[70vh] min-h-[620px] w-full overflow-hidden">
         <div 

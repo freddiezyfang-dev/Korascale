@@ -59,6 +59,11 @@ export default function PrivacyPolicyPage() {
 						</div>
 
 						<div>
+							<Heading level={2} className="mb-4">Optional analytics cookies</Heading>
+							<Text>When enabled, we ask permission to use Google Analytics to measure visits, contact clicks and completed inquiries. Google processes a browser identifier, public page and campaign information, device information and approximate location. We exclude inquiry fields from these events. Your choice is stored in this browser for 180 days. Use Analytics cookie settings at the bottom of participating pages to withdraw consent and remove our analytics cookies.</Text>
+						</div>
+
+						<div>
 							<Heading level={2} className="mb-4">
 								Contact Us
 							</Heading>
