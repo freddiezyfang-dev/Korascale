@@ -78,3 +78,15 @@ Use a property-specific compatibility check before approving each metric/dimensi
 Approve source-specific definitions and scope equivalence rules, reporting calendars, original-reference retention and licensing, internal aggregation and disclosure policy, permission owners and grant expiry, and how to resolve disputed provider revisions. MDH-03 may begin with the two pilots once MDH-02 has owner approval and a dedicated preview dataset for each authorized source.
 
 [Metric dictionary and observation contracts](MDH-02-contracts.md) · [Preview pilot plan](MDH-03-pilots.md)
+
+## Owner approval and research scope
+
+MDH-02 development is approved on disposable local PostgreSQL. MDH-01 production release is on hold. Keep the verified 028 preview database, its roles and Vercel bindings intact. Hosted MDH-02 changes require a separately approved target and resource estimate.
+
+The planned research markets are the United States, United Kingdom, Germany, France, Italy, Australia, Singapore, Malaysia, South Korea and Japan. The initial keyword list is China travel, China tours, Private China tours, China family tours, Luxury China tours, China itinerary, China business travel, China DMC, China MICE and China corporate events. These are research selections. Five years is the proposed lookback, subject to the selected provider's actual coverage. Preserve original keyword, local-language equivalent, language tag, platform, targeting and matching policy. No demand estimates or market ranks have been established.
+
+The first GSC pilot uses finalized property-level data by date. Future report scopes may group by country, query, page, device, query and page, or country and query. Preserve actual group names, their members, aggregation mode, filters, property, search type and reporting calendar in identity. GA4 first-user, session and event attribution are separate scopes. Source-specific methods and metric versions must be reviewed before quantitative comparisons.
+
+## Stacked review order
+
+Hold PR #36 at the verified SHA. PR #37 contains the reviewed design and these approved amendments. The implementation PR targets the amended documentation branch. After explicit release authorization, land #36 first, retarget #37 to main, then retarget the implementation after #37 lands. If a dependency lands with rewritten history, replay only the dependent commits and recheck the file list and tests. Merging a child into its base branch ahead of that sequence would change the reviewed parent.

@@ -88,3 +88,26 @@ Request aggregates again at the required grain when overlapping members, repeate
 | Which business unit owns this observation? | Bind Leisure or Business only from an approved registered dimension or an effective-dated classification rule. For example, an approved entry-path map can classify a session by its landing page. It cannot establish ownership of every event later in that session. Shared or ambiguous paths retain their evidenced scope. |
 
 **Commercial reconciliation.** Keep `gsc.clicks` as Google Search result clicks under the GSC property's own counting rules. Keep `ga4.sessions` as GA4 sessions. Keep `inquiry.accepted_count` as the internal aggregate of distinct accepted inquiries under the approved eligibility policy. Reserve `order.confirmed_count` for distinct internal orders reaching the owner-approved confirmation state, using the first qualifying confirmation period and a documented reversal policy. Its authority is an approved aggregate order dataset. A GA4 lead or purchase key event supplies behavioral evidence only. Any cross-source funnel ratio must name its numerator, denominator, period, timezone and coverage, and disclose differences in population and consent coverage. These four series retain separate IDs, grains and provenance.
+
+## Approved development amendments
+
+The dictionary records proposed statistical contracts separately from source access. A pending definition requires a verified source methodology and a versioned definition before its observations may be accepted. Commercial reservations also require the commercial owner's approval.
+
+| Additional definition | Unit and required interpretation |
+| --- | --- |
+| Foreign national border arrivals | Crossing events by foreign nationals under the issuing authority's entry rules. Repeat crossings may include the same individual. |
+| Visa-free arrivals | Arrivals qualifying under the named exemption policy and effective dates. Capture eligibility and coverage. |
+| Inbound tourism expenditure | Currency amount for a defined visitor population and spending boundary, with currency, nominal/real and gross/net basis, valuation period and any conversion source/rate/date. |
+| Average length of stay | Nights per qualifying stay, with numerator, denominator and population. Recompute pooled averages from compatible component totals. |
+| Business-purpose arrivals | Arrivals meeting the publisher's purpose-of-trip classification. Preserve how purpose was determined. |
+| International airline capacity | Scheduled available seats for the specified routes/direction and period. Other capacity measures require their own definition. |
+| Average monthly search volume | Estimated searches per month for a named platform, targeting, variant policy and explicit averaging window. |
+| Search demand growth | Signed fractional change from an identified comparison period to the current period of the same comparable series. Preserve inputs, both periods and formula. A zero baseline gives an undefined result. |
+| Estimated advertising CPC | Estimated currency amount per paid click for the specified market, network and estimation methodology. A bid range is a different measure. |
+| Paid competition and organic keyword difficulty | Separate provider-defined advertising competition and organic ranking-difficulty scores. The definition records scale, direction and methodology before activation. |
+| Qualified inquiries and confirmed orders | Separate distinct internal entities with approved qualification/confirmation event, deduplication, reporting clock and reversal policy. |
+| Revenue, direct costs, gross profit and customer acquisition cost | Separate pending financial contracts. Require approved recognition policy, cost allocation, currency and conversion provenance. Gross profit depends on compatible revenue and direct costs. Acquisition cost also requires an approved new-customer denominator. |
+
+Search intent and KoraScale business relevance are governed interpretations attached to a series. Retain the assigned class, evidence reference, rule version, confidence and review status independently of metric values.
+
+The owner identifies **KoraScale Official Web** at https://www.korascale.com, measurement ID `G-0X9F5QG7Q5` and stream ID `16553200791`. Property ID, reporting timezone, reporting access and tagging behavior await verification. MKT-GA4-01 owns the proposed `generate_lead` event once per successful valid inquiry submission. This behavioral count, the internal accepted/qualified inquiry counts and confirmed orders have independent definitions.
