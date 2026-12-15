@@ -51,6 +51,21 @@ For internal inquiries, the website owner supplies a permissioned aggregate expo
 
 Restrict source artifacts and review notes to authorized operators, with retention period and deletion owner per dataset. Logs contain safe run identifiers, counts and reason codes. For owned Search Console data the proposed first pilot requests property totals by day. Query strings and URLs with personal parameters are outside that pilot. Source access credentials, session cookies and raw personal information are excluded from lineage.
 
+## GA4 Data API compatibility
+
+KoraScale reports that it has created the official GA4 web stream. MKT-GA4-01 owns website instrumentation and conversion tracking. The stream establishes a collection destination. Reporting access, tag behavior, event definitions and data quality still require verification. The proposed hub can use the existing `google_analytics_4` source, dictionary, observations and revisions. The design needs the following field-level clarifications before a GA4 import.
+
+| Existing relation | Proposed contract addition |
+| --- | --- |
+| `datasets` and `collection_grants` | Identify the GA4 **property** as the reporting resource. Record the allowed numeric web stream ID and platform in the dataset scope. A stream-specific observation requires an explicit stream filter or matching returned stream dimension. Record the property's reporting timezone and the grant for its exact read scope. |
+| `metric_definitions` and `observations` | Record the upstream metric name, unit, additivity and reporting scope. In the existing canonical grain document store the actual API dimension names, their members, date grain, stream selection and semantic filters. Session acquisition, first-user acquisition and event-attributed campaign credit have different series identities. A property-level total has a separate grain from its breakdowns. |
+| `imports` and `observation_revisions` | Retain the sanitized report specification, API version, returned headers/types, extraction time, property timezone and provider quality metadata. Capture thresholding, sampling, aggregation into `(other)` and empty-report reasons when returned. Record the applicable key-event counting rule, effective dates, attribution model and lookback window when relevant. An unknown setting limits comparability. Compatible reruns use the existing correction and receipt rules. |
+| Classification and privacy | Keep the upstream country and acquisition fields alongside any approved channel or business-unit mapping and its version. A unit requires an approved source dimension or owner-reviewed mapping whose scope matches the metric. A user can visit both units. Preserve unknown/unallocated values and compute combined distinct users at the combined grain. Accept allowlisted page paths and campaign fields only. Exclude raw URL queries, user identifiers and unreviewed event parameters. |
+
+Use a property-specific compatibility check before approving each metric/dimension combination. Retain the source response for the approved grain under the existing retention policy. A missing or thresholded row cannot establish an actual zero. [GA4 report compatibility](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/checkCompatibility) · [GA4 response metadata](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/ResponseMetaData)
+
+**Decisions before GA4 ingestion.** The analytics owner must confirm the reporting property, stream, timezone, read access, event taxonomy, key-event effective dates and counting method from MKT-GA4-01. Marketing and commercial owners must approve campaign attribution scope, business-unit evidence, privacy limits and the definitions for accepted inquiries and confirmed orders. The two initial MDH-03 pilots remain Google Trends and Search Console. [Future GA4 metric contract](MDH-02-contracts.md#future-ga4-reporting-contract)
+
 ## Proposed migration and rollback
 
 1. After owner approval, reserve the next free migration number and create a **pending** additive migration. Confirm the exact empty or backed-up preview marketing target, current 028 schema, source IDs and grants. Capture registry counts and a secure backup. The existing reader and website database are independent.

@@ -43,3 +43,5 @@
 | Database/preview owner | Approved MDH-02 schema, isolated environment, ingestion role, test viewer, secret store access, and the grant revocation path. |
 | Data steward | Versioned metric definitions, comparison and rounding rules, export locale coverage, and handling for conflicting originals. A dashboard must expose unknown or qualified coverage. |
 | Commercial data owner | Aggregate inquiry definition, eligibility/dedup rules, privacy release policy, calendar and business-unit mapping before a later internal inquiry pilot. Neither initial pilot reads individual customer records. |
+
+MKT-GA4-01 owns the website's GA4 tagging and conversion definitions. A future Data API collection requires a separate property grant and an approved report contract. The Google Trends and Search Console pilots can be reviewed independently. [Future GA4 contract](MDH-02-contracts.md#future-ga4-reporting-contract)
