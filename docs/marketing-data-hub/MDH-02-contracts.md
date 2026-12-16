@@ -16,7 +16,7 @@
 | `inquiry.accepted_count` | Count of distinct accepted, non-test, non-spam inquiries first received in the period under an owner-approved deduplication and eligibility contract. Count inquiries independently of how many orders later result. | Inquiries, integer ≥ 0. Sum only mutually exclusive groups with full coverage, compatible eligibility versions and authorized disclosure. |
 | `research.documented_finding` | One attributable, reviewable proposition in an approved edition of a report or public source. Evidence may be descriptive, methodological or interpretive. | Text with precise locator, no numeric unit or currency. A citation, quotation, translation or corroboration is not an additional unit of demand. |
 
-Currency is null throughout V1. Future monetary definitions must specify currency, nominal/real basis, gross/net basis and conversion provenance. The official source documentation supports the platform definitions. [Google Trends data](https://support.google.com/trends/answer/4365533?hl=en) · [Keyword Planner historical metrics](https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics) · [Search Console performance measures](https://support.google.com/webmasters/answer/7576553?hl=en)
+The nine original definitions above use no currency. The amended dictionary below adds monetary contracts with currency, nominal/real basis, gross/net basis, valuation period and conversion provenance. The official source documentation supports the platform definitions. [Google Trends data](https://support.google.com/trends/answer/4365533?hl=en) · [Keyword Planner historical metrics](https://developers.google.com/google-ads/api/docs/keyword-planning/generate-historical-metrics) · [Search Console performance measures](https://support.google.com/webmasters/answer/7576553?hl=en)
 
 ## Required envelope for every family
 
@@ -90,6 +90,8 @@ Request aggregates again at the required grain when overlapping members, repeate
 **Commercial reconciliation.** Keep `gsc.clicks` as Google Search result clicks under the GSC property's own counting rules. Keep `ga4.sessions` as GA4 sessions. Keep `inquiry.accepted_count` as the internal aggregate of distinct accepted inquiries under the approved eligibility policy. Reserve `order.confirmed_count` for distinct internal orders reaching the owner-approved confirmation state, using the first qualifying confirmation period and a documented reversal policy. Its authority is an approved aggregate order dataset. A GA4 lead or purchase key event supplies behavioral evidence only. Any cross-source funnel ratio must name its numerator, denominator, period, timezone and coverage, and disclose differences in population and consent coverage. These four series retain separate IDs, grains and provenance.
 
 ## Approved development amendments
+
+Pending migration 029 seeds 31 definitions. The implementation guide lists their exact identifiers and initial release states. [Implemented metric dictionary](MDH-02-implementation.md#metric-dictionary-v1)
 
 The dictionary records proposed statistical contracts separately from source access. A pending definition requires a verified source methodology and a versioned definition before its observations may be accepted. Commercial reservations also require the commercial owner's approval.
 
