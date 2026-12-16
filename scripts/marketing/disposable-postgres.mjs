@@ -29,6 +29,7 @@ export async function startDisposablePostgres() {
       '-o', "-c listen_addresses='' -c unix_socket_directories=" + dir]);
     started = true;
     return {
+      socketDirectory: dir,
       async connect(user = 'db_owner') {
         const client = new pg.Client({ host: dir, port: 5432, user, database: 'postgres', ssl: false,
           statement_timeout: 15000, connectionTimeoutMillis: 5000 });

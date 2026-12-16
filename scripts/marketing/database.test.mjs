@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { acceptObservationImport } from './observation-import.mjs';
+import { createObservationImporter } from './observation-import.mjs';
 import { startDisposablePostgres } from './disposable-postgres.mjs';
 
 const migration = name => readFile(new URL('../../database/migrations/pending/' + name, import.meta.url), 'utf8');
@@ -20,8 +20,9 @@ const dimensions = Object.fromEntries(['geography','language','customer_segment'
 const item = (series, measurement, start = '2000-01-01', end = '2000-01-02') => ({
   series_id: series, locator: 1, start, end, measurement
 });
-const accept = (client, grantId, artifactId, batch, parserVersion = 'v1') => acceptObservationImport(client,
-  { grantId, artifactId, parserVersion, rowsJson: JSON.stringify(batch) });
+// Raw SQL sessions are test instrumentation for observing locks and rollback.
+const accept = (client, grantId, artifactId, batch, parserVersion = 'v1') => scalar(client,
+  'SELECT marketing_hub.accept_import($1,$2,$3,$4)', [grantId,artifactId,parserVersion,JSON.stringify(batch)]);
 const deny = async promise => assert.rejects(promise, { code: '42501' });
 
 // All numerical inputs below exercise boundaries in a throwaway, empty cluster.
@@ -262,15 +263,22 @@ await t.test('scope states, zero, gaps, measurement basis, precision and analyti
     const g = await authorize(set,'public_research');
     await enable('google_trends');
     const a = await artifact(set,2,{method:'public_research'});
+    const trendItem = (id,measurement,start='2000-01-01',end='2000-01-02') =>
+      ({...item(id,measurement,start,end),bucket_label:start});
     const bounds = {...absent('bounded','low_volume'),upper:1,upper_inclusive:false};
-    await assert.rejects(accept(worker,g,a,[item(s,{...bounds,upper_inclusive:null})]),/inclusivity/);
-    await assert.rejects(accept(worker,g,a,[item(s,measure(101))]),/outside defined domain/);
-    await accept(worker,g,a,[item(s,bounds),item(s,measure(1),'2000-01-02','2000-01-03')]);
+    await assert.rejects(accept(worker,g,a,[trendItem(s,{...bounds,upper_inclusive:null})]),/inclusivity/);
+    await assert.rejects(accept(worker,g,a,[trendItem(s,measure(101))]),/outside defined domain/);
+    const censored = {...trendItem(s,bounds),reported_value:'<1'};
+    const missing = {...trendItem(s,absent('missing','gap'),'2000-01-03','2000-01-04'),reported_value:''};
+    await accept(worker,g,a,[censored,trendItem(s,measure(1),'2000-01-02','2000-01-03'),missing]);
+    const markers = await rows(analyst,`SELECT content->>'state' AS state,reported_value FROM marketing_hub.current_observations
+      WHERE series_id=$1 AND reported_value IS NOT NULL ORDER BY lower(period)`,[s]);
+    assert.deepEqual(markers,[{state:'bounded',reported_value:'<1'},{state:'missing',reported_value:''}]);
     assert.equal(await scalar(analyst,'SELECT DISTINCT basis FROM marketing_hub.current_observations WHERE series_id=$1',[s]),'normalized_index');
     await assert.rejects(scalar(analyst,"SELECT marketing_hub.sum_disjoint_series($1,'[2000-01-02,2000-01-03)',now())",[s]),/cannot be summed/);
     const second = await dataset('google_trends','different-window',{...trends,window_end:'2000-03-01'});
     const separate = await series(second,'trends.relative_interest',dimensions,{term_or_topic:'fixture-term'});
-    await accept(worker,await authorize(second,'public_research'),await artifact(second,2,{method:'public_research'}),[item(separate,bounds)]);
+    await accept(worker,await authorize(second,'public_research'),await artifact(second,2,{method:'public_research'}),[trendItem(separate,bounds)]);
     assert.equal(await scalar(analyst,'SELECT count(DISTINCT identity_key) FROM marketing_hub.current_observations WHERE series_id IN ($1,$2) AND lower(period)=date \'2000-01-01\'',[s,separate]),'2');
     const keywords = await dataset('google_keyword_planner','test-keywords',{grouping:[],filters:{},cadence:'month'});
     const q = {platform:'test',keyword_group:'test-group',target_language:'en',match_policy:'test'};
@@ -283,6 +291,185 @@ await t.test('scope states, zero, gaps, measurement basis, precision and analyti
     await assert.rejects(series(keywords,'keyword.monthly_search_volume',{...dimensions,business_unit:{state:'member',basis:'inferred',
       value:'korascale_business',evidence_ref:'test'}},q),/missing evidence/);
     await steward.query("INSERT INTO marketing_hub.series_classifications VALUES ($1,'search_intent','v1','test','test-rule',0.5,'pending')",[kid]);
+  });
+
+
+  await t.test('service owns autocommit and current authorization on replay', async () => {
+    const submit = createObservationImporter({host:cluster.socketDirectory, database:'postgres', user:'worker', port:5432});
+    const g = await authorize(did);
+    const a = await artifact(did);
+    const payload = {grantId:g, artifactId:a, parserVersion:'v1', rowsJson:JSON.stringify([item(sid,measure(0),'2002-01-01','2002-01-02')])};
+
+    // An unrelated session's transaction settings cannot change this service call.
+    await worker.query('BEGIN');
+    await worker.query('SET CONSTRAINTS ALL IMMEDIATE');
+    const id = await submit(payload);
+    await worker.query('ROLLBACK');
+    assert.equal(await submit(payload),id);
+    for (const isolation of ['REPEATABLE READ','SERIALIZABLE']) {
+      await worker.query('BEGIN ISOLATION LEVEL '+isolation);
+      await assert.rejects(accept(worker,g,a,[zero]),/read committed isolation/);
+      await worker.query('ROLLBACK');
+    }
+    // Hold the existing identity while a fresh service connection admits another
+    // receipt. Revoke its grant before releasing that identity to the writer.
+    const newGrant = await authorize(did);
+    const newArtifact = await artifact(did);
+    await owner.query('BEGIN');
+    const key = await scalar(owner,'SELECT identity_key FROM marketing_hub.observation_receipts WHERE import_id=$1',[id]);
+    await owner.query('SELECT 1 FROM marketing_hub.observations WHERE identity_key=$1 FOR UPDATE',[key]);
+    const rejected = deny(submit({...payload,grantId:newGrant,artifactId:newArtifact}));
+    try {
+      let blocked = false;
+      for (let attempt=0; attempt<200 && !blocked; attempt++) {
+        blocked = await scalar(steward,'SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))',[owner.processID]);
+        if (!blocked) await delay(10);
+      }
+      assert(blocked,'service must reach the identity lock');
+      await steward.query('UPDATE marketing_hub.collection_grants SET revoked_at=now() WHERE grant_id=$1',[newGrant]);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+    await rejected;
+    assert.equal(await scalar(owner,'SELECT count(*) FROM marketing_hub.imports WHERE grant_id=$1',[newGrant]),'0');
+    await enable('google_search_console',false);
+    await deny(submit(payload));
+    await enable('google_search_console');
+    await steward.query('UPDATE marketing_hub.artifacts SET restricted=true WHERE artifact_id=$1',[a]);
+    await deny(submit(payload));
+    await steward.query('UPDATE marketing_hub.artifacts SET restricted=false WHERE artifact_id=$1',[a]);
+    await steward.query('UPDATE marketing_hub.collection_grants SET revoked_at=now() WHERE grant_id=$1',[g]);
+    await deny(submit(payload));
+    assert.equal(await scalar(owner,'SELECT count(*) FROM marketing_hub.imports WHERE grant_id=$1',[g]),'1');
+  });
+
+  await t.test('early constraint evaluation is distinct from transaction completion', async () => {
+    // A harmless temporary audit records when a deferred trigger actually ran.
+    await owner.query(`CREATE TEMP TABLE timing_probe(id int);
+      CREATE TEMP TABLE timing_events(at_time timestamptz);
+      CREATE FUNCTION pg_temp.note_check() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN INSERT INTO timing_events VALUES(clock_timestamp()); RETURN NULL; END $$;
+      CREATE CONSTRAINT TRIGGER probe AFTER INSERT ON timing_probe DEFERRABLE INITIALLY DEFERRED
+        FOR EACH ROW EXECUTE FUNCTION pg_temp.note_check()`);
+    await owner.query('BEGIN');
+    await owner.query('INSERT INTO timing_probe VALUES(1)');
+    assert.equal(await scalar(owner,'SELECT count(*) FROM timing_events'),'0');
+    await owner.query('SET CONSTRAINTS ALL IMMEDIATE');
+    assert.equal(await scalar(owner,'SELECT count(*) FROM timing_events'),'1');
+    const deadline = await scalar(owner,"SELECT (clock_timestamp()+interval '40 milliseconds')::text");
+    await owner.query('SELECT pg_sleep(0.05)');
+    await owner.query('COMMIT');
+    const timing = await rows(owner,'SELECT at_time < $1::timestamptz AS before_deadline, clock_timestamp() > $1::timestamptz AS after_deadline FROM timing_events',[deadline]);
+    assert.deepEqual(timing,[{before_deadline:true,after_deadline:true}]);
+  });
+
+  await t.test('policy changes and artifact expiry during an in-flight import', async () => {
+    for (const change of ['source','restriction','expiry']) {
+      const a = await artifact(did);
+      const g = await authorize(did);
+      if (change==='expiry') await owner.query("UPDATE marketing_hub.artifacts SET delete_after=clock_timestamp()+interval '1 second' WHERE artifact_id=$1",[a]);
+      await worker.query('BEGIN');
+      await accept(worker,g,a,[item(sid,measure(1),'2004-01-01','2004-01-02')]);
+      if (change==='source') await enable('google_search_console',false);
+      if (change==='restriction') await steward.query('UPDATE marketing_hub.artifacts SET restricted=true WHERE artifact_id=$1',[a]);
+      if (change==='expiry') await owner.query('SELECT pg_sleep(greatest(0,extract(epoch FROM delete_after-clock_timestamp()))::float8 + 0.01) FROM marketing_hub.artifacts WHERE artifact_id=$1',[a]);
+      await deny(worker.query('COMMIT'));
+      assert.equal(await scalar(owner,'SELECT count(*) FROM marketing_hub.imports WHERE artifact_id=$1',[a]),'0');
+      if (change==='source') await enable('google_search_console');
+    }
+  });
+
+  await t.test('provider calendars, partial edges, lineage, resampling and normalization identity', async () => {
+    const chart = {cadence:'week',resolution:'week',week_start_dow:0,window_start:'2024-02-01',window_end:'2024-02-13',
+      category:'all',surface:'web',grouping:['date'],filters:{},comparison_set:['fixture'],geo_assignments:{fixture:'US'}};
+    const ctx = async (key,report) => {
+      const set = await dataset('google_trends',key,report);
+      const seriesId = await series(set,'trends.relative_interest',dimensions,{term_or_topic:'fixture'});
+      return {set, seriesId, grantId:await authorize(set,'public_research')};
+    };
+    const ctxWeek = await ctx('sunday-anchored',chart);
+    const a = await artifact(ctxWeek.set,5,{method:'public_research'});
+    const make = (start,end,partial=false) => ({...item(ctxWeek.seriesId,measure(0,partial?
+      {completeness:'partial',quality:'qualified'}:{}),start,end),bucket_label:start,reported_value:'0.0'});
+    const submit = batch=>accept(worker,ctxWeek.grantId,a,batch);
+    for (const [start,end] of [['2024-02-04','2024-02-10'],['2024-02-05','2024-02-12'],
+      ['2024-01-28','2024-02-04'],['2024-02-11','2024-02-18'],['2024-02-18','2024-02-25'],['2024-02-30','2024-03-01']])
+      await assert.rejects(submit([make(start,end)]),/source bucket|out of range/);
+    const firstRow = make('2024-02-01','2024-02-04',true);
+    const middle = make('2024-02-04','2024-02-11');
+    const last = make('2024-02-11','2024-02-14',true);
+    await assert.rejects(submit([make('2024-02-01','2024-02-04')]),/partial coverage/);
+    await assert.rejects(submit([middle,{...middle,locator:2}]),{code:'23505'});
+    await assert.rejects(submit([middle,make('2024-02-05','2024-02-11')]),/source bucket/);
+    const imported = await submit([firstRow,middle,last]);
+    assert.equal(await submit([last,middle,firstRow]),imported);
+    const history = await rows(analyst,`SELECT * FROM marketing_hub.revision_history WHERE series_id=$1 ORDER BY lower(period)`,[ctxWeek.seriesId]);
+    assert.equal(history.length,3);
+    const h = history[0];
+    assert.equal(h.source_id,'google_trends'); assert.equal(h.dataset_id,ctxWeek.set);
+    assert.equal(h.version,1); assert.equal(h.metric_id,'trends.relative_interest');
+    assert.equal(h.import_id,imported); assert.equal(h.artifact_id,a); assert.equal(h.grant_id,ctxWeek.grantId);
+    assert.equal(h.row_locator,1); assert.equal(h.revision_no,1); assert.equal(h.bucket_label,firstRow.bucket_label);
+    assert.equal(h.reported_value,'0.0'); assert.equal(h.content.value,0);
+    assert.equal(h.artifact_digest, await scalar(owner,'SELECT digest FROM marketing_hub.artifacts WHERE artifact_id=$1',[a]));
+    await accept(worker,ctxWeek.grantId,await artifact(ctxWeek.set,4,{method:'public_research'}),[{...middle,bucket_label:'Week 2',reported_value:'0'}]);
+    assert.equal(await scalar(analyst,'SELECT count(*) FROM marketing_hub.revision_history WHERE series_id=$1',[ctxWeek.seriesId]),'3');
+    const resample = {...middle,reported_value:'1',measurement:measure(1,{quality:'qualified'})};
+    await assert.rejects(accept(worker,ctxWeek.grantId,await artifact(ctxWeek.set,3,{method:'public_research'}),[resample]),/reconciliation/);
+    const reviewed = await artifact(ctxWeek.set,3,{method:'public_research',approved:true});
+    await assert.rejects(accept(worker,ctxWeek.grantId,reviewed,[{...resample,measurement:measure(1)}]),/qualification/);
+    await accept(worker,ctxWeek.grantId,reviewed,[resample]);
+    const comp = await ctx('comparison-change',{...chart,comparison_set:['fixture','other'],geo_assignments:{fixture:'US',other:'US'}});
+    await accept(worker,comp.grantId,await artifact(comp.set,3,{method:'public_research'}),[{...middle,series_id:comp.seriesId}]);
+    assert.equal(await scalar(analyst,"SELECT count(DISTINCT identity_key) FROM marketing_hub.current_observations WHERE series_id IN ($1,$2) AND lower(period)='2024-02-04'",[ctxWeek.seriesId,comp.seriesId]),'2');
+
+    const {week_start_dow,...monthChart} = chart;
+    assert.equal(week_start_dow,0);
+    const monthly = await ctx('leap-month',{...monthChart,cadence:'month',resolution:'month',window_start:'2024-01-20',window_end:'2024-03-05'});
+    const monthRow = (start,end,partial) => ({...make(start,end,partial),series_id:monthly.seriesId});
+    const monthFile = await artifact(monthly.set,3,{method:'public_research'});
+    await assert.rejects(accept(worker,monthly.grantId,monthFile,[monthRow('2024-02-01','2024-02-29')]),/source bucket/);
+    await accept(worker,monthly.grantId,monthFile,[monthRow('2024-01-20','2024-02-01',true),
+      monthRow('2024-02-01','2024-03-01'),monthRow('2024-03-01','2024-03-06',true)]);
+    await assert.rejects(dataset('google_trends','unknown-anchor',{...chart,week_start_dow:null}),/normalization context/);
+  });
+
+
+  await t.test('current rights filter every analyst read path, including classification evidence', async () => {
+    for (const policy of ['restrict','expire']) {
+      const d = await dataset('google_search_console','rights-'+policy);
+      const g = await authorize(d);
+      const dims = {...dimensions,channel:{state:'member',value:'organic',basis:'observed',evidence_ref:'edition one'}};
+      const s = await series(d,'gsc.clicks',dims);
+      await assert.rejects(series(d,'gsc.clicks',{...dims,channel:{...dims.channel,evidence_ref:'edition two'}}),{code:'23505'});
+      const prior = await artifact(d,4);
+      const current = await artifact(d,2,{approved:true});
+      const initial = item(s,measure(1));
+      await accept(worker,g,prior,[initial]);
+      await accept(worker,g,current,[item(s,measure(2,{reason:'provider_correction'}))]);
+      await steward.query(`INSERT INTO marketing_hub.series_classifications
+        (series_id,kind,rule_version,classification,evidence_ref,confidence,review_status,evidence_artifact_id)
+        VALUES($1,'business_relevance','v1','fixture','fixture',1,'approved',$2)`,[s,current]);
+      const historyCount = () => scalar(analyst,'SELECT count(*) FROM marketing_hub.revision_history WHERE series_id=$1',[s]);
+      const classifyCount = () => scalar(analyst,'SELECT count(*) FROM marketing_hub.approved_classifications WHERE series_id=$1',[s]);
+      const sum = () => scalar(analyst,"SELECT marketing_hub.sum_disjoint_series($1,'[2000-01-01,2000-01-02)',now())",[s]);
+      assert.equal(await classifyCount(),'1'); assert.equal(await historyCount(),'2'); assert.equal(await sum(),'2');
+      await analyst.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      assert.equal(await historyCount(),'0');
+      if (policy==='restrict') await steward.query('UPDATE marketing_hub.artifacts SET restricted=true WHERE artifact_id=$1',[current]);
+      else await owner.query('UPDATE marketing_hub.artifacts SET delete_after=clock_timestamp() WHERE artifact_id=$1',[current]);
+      assert.equal(await historyCount(),'0');
+      assert.equal(await classifyCount(),'0');
+      await analyst.query('COMMIT');
+      assert.equal(await historyCount(),'1');
+      assert.equal(await scalar(analyst,'SELECT count(*) FROM marketing_hub.current_observations WHERE series_id=$1',[s]),'0');
+      assert.equal(await scalar(analyst,'SELECT count(*) FROM marketing_hub.observations_as_of(now()) WHERE series_id=$1',[s]),'0');
+      assert.equal(await classifyCount(),'0'); await assert.rejects(sum(),/incomplete partition/);
+      await deny(accept(worker,g,current,[item(s,measure(2,{reason:'provider_correction'}))]));
+      // A separate visible bucket cannot release a classification whose own evidence is hidden.
+      await accept(worker,g,await artifact(d),[item(s,measure(1),'2000-01-02','2000-01-03')]);
+      assert.equal(await classifyCount(),'0');
+    }
   });
 
   await t.test('GSC detailed groupings and distinct GA4 attribution scopes', async () => {

@@ -92,6 +92,11 @@ CREATE TABLE marketing_hub.metric_definitions (
   PRIMARY KEY (metric_id,version)
 );
 
+-- Evidence locations can change without changing the meaning of a member.
+CREATE FUNCTION marketing_hub.dimension_identity(dimensions jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog AS $$
+  SELECT jsonb_object_agg(key, value - ARRAY['evidence_ref','review_ref']) FROM jsonb_each(dimensions)
+$$;
 CREATE TABLE marketing_hub.series (
   series_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   dataset_id uuid NOT NULL REFERENCES datasets,
@@ -101,7 +106,9 @@ CREATE TABLE marketing_hub.series (
   -- All six cross-source dimensions plus the approved source report axes.
   dimensions jsonb NOT NULL CHECK (jsonb_typeof(dimensions) = 'object'),
   qualifiers jsonb NOT NULL CHECK (jsonb_typeof(qualifiers) = 'object'),
-  UNIQUE (dataset_id, metric_id, version, dimensions, qualifiers),
+  statistical_dimensions jsonb GENERATED ALWAYS AS (marketing_hub.dimension_identity(dimensions)) STORED,
+  statistical_qualifiers jsonb GENERATED ALWAYS AS (qualifiers - 'conversion_ref') STORED,
+  UNIQUE (dataset_id, metric_id, version, statistical_dimensions, statistical_qualifiers),
   UNIQUE (series_id,dataset_id)
 );
 CREATE TABLE marketing_hub.series_classifications (
@@ -145,6 +152,9 @@ CREATE TABLE marketing_hub.artifacts (
   UNIQUE NULLS NOT DISTINCT (dataset_id,method,digest,edition,passage_locator),
   UNIQUE (artifact_id,dataset_id)
 );
+ALTER TABLE marketing_hub.series_classifications
+  ADD COLUMN evidence_artifact_id uuid REFERENCES marketing_hub.artifacts,
+  ADD CHECK (review_status<>'approved' OR evidence_artifact_id IS NOT NULL);
 CREATE TABLE marketing_hub.imports (
   import_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   dataset_id uuid NOT NULL,
@@ -194,6 +204,8 @@ CREATE TABLE marketing_hub.observation_receipts (
   revision_no integer NOT NULL,
   FOREIGN KEY (identity_key,revision_no,dataset_id)
     REFERENCES observation_revisions(identity_key,revision_no,dataset_id),
+  bucket_label text,
+  reported_value text,
   PRIMARY KEY (import_id,row_locator,identity_key),
   UNIQUE (import_id,identity_key)
 );
@@ -270,6 +282,14 @@ BEGIN
     OR jsonb_array_length(scope->'comparison_set')=0 OR jsonb_typeof(scope->'geo_assignments') <> 'object'
     OR EXISTS (SELECT FROM jsonb_array_elements(scope->'comparison_set') term
       WHERE jsonb_typeof(term)<>'string' OR btrim(term #>> '{}')='' OR NOT (scope->'geo_assignments') ? (term #>> '{}'))
+    OR scope->>'resolution' NOT IN ('day','week','month')
+    OR scope->>'resolution' IS DISTINCT FROM scope->>'cadence'
+    OR (scope->>'resolution'='week' AND coalesce(scope->>'week_start_dow','') !~ '^[0-6]$')
+    OR scope->>'window_start' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    OR scope->>'window_end' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    OR jsonb_array_length(scope->'comparison_set') <> (SELECT count(DISTINCT term) FROM jsonb_array_elements(scope->'comparison_set') term)
+    OR EXISTS (SELECT FROM jsonb_each(scope->'geo_assignments') geo
+      WHERE NOT (scope->'comparison_set') ? geo.key OR jsonb_typeof(geo.value)<>'string')
     OR (scope->>'window_end')::date < (scope->>'window_start')::date
   ) THEN RAISE EXCEPTION 'incomplete Trends normalization context'; END IF;
   IF NEW.source_id='google_analytics_4' AND (
@@ -494,6 +514,52 @@ BEGIN
 END
 $$;
 
+-- Effective coverage is the intersection of the provider bucket and the chart's
+-- inclusive date window. An approved weekly anchor uses PostgreSQL DOW (Sun=0).
+CREATE FUNCTION marketing_hub.check_trends_bucket(scope jsonb, first_day date, until_day date, item jsonb)
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+DECLARE
+  nominal_start date := first_day;
+  nominal_end date;
+  body jsonb := item->'measurement';
+  label text := item->>'bucket_label';
+  reported text := item->>'reported_value';
+BEGIN
+  CASE scope->>'resolution'
+    WHEN 'day' THEN nominal_end := nominal_start+1;
+    WHEN 'week' THEN
+      nominal_start := first_day - mod(extract(dow FROM first_day)::int-(scope->>'week_start_dow')::int+7,7);
+      nominal_end := nominal_start+7;
+    WHEN 'month' THEN
+      nominal_start := date_trunc('month', first_day::timestamp)::date;
+      nominal_end := (nominal_start + interval '1 month')::date;
+  END CASE;
+  IF until_day<=first_day OR first_day<>greatest(nominal_start,(scope->>'window_start')::date)
+    OR until_day<>least(nominal_end,(scope->>'window_end')::date+1) THEN
+    RAISE EXCEPTION 'period disagrees with source bucket or chart window'; END IF;
+  IF (first_day<>nominal_start OR until_day<>nominal_end) AND
+    (body->>'completeness' IS DISTINCT FROM 'partial' OR body->>'quality' IS DISTINCT FROM 'qualified') THEN
+    RAISE EXCEPTION 'clipped bucket requires qualified partial coverage'; END IF;
+  IF jsonb_typeof(item->'bucket_label') IS DISTINCT FROM 'string' OR btrim(label)='' OR
+    length(label)>128 OR label ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'source bucket label required'; END IF;
+  IF item ? 'reported_value' THEN
+    IF jsonb_typeof(item->'reported_value') IS DISTINCT FROM 'string' OR length(reported)>32 THEN
+      RAISE EXCEPTION 'invalid reported value'; END IF;
+    CASE body->>'state'
+      WHEN 'present' THEN
+        IF reported !~ '^[0-9]+([.][0-9]+)?$' OR reported::numeric<>(body->>'value')::numeric THEN
+          RAISE EXCEPTION 'reported value disagrees with index'; END IF;
+      WHEN 'bounded' THEN
+        IF reported<>'<1' OR (body->>'upper')::numeric IS DISTINCT FROM 1 OR
+          (body->>'upper_inclusive')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'invalid reported bound'; END IF;
+      WHEN 'missing' THEN
+        IF reported<>'' THEN RAISE EXCEPTION 'invalid missing marker'; END IF;
+      ELSE RAISE EXCEPTION 'unexpected reported value for state';
+    END CASE;
+  END IF;
+END
+$$;
+
 CREATE FUNCTION marketing_hub.record_measurement(i imports, a artifacts, d datasets, item jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, marketing_hub, pg_temp AS $$
 DECLARE
@@ -502,7 +568,7 @@ DECLARE
   start_day date; end_day date; replaces bytea;
 BEGIN
   IF NOT has_fields(item,ARRAY['series_id','locator','measurement']) OR
-     item - ARRAY['series_id','locator','start','end','measurement','replaces'] <> '{}' OR
+     item - ARRAY['series_id','locator','start','end','measurement','replaces','bucket_label','reported_value'] <> '{}' OR
      jsonb_typeof(item->'locator') <> 'number' THEN RAISE EXCEPTION 'invalid import row'; END IF;
   IF item ? 'replaces' THEN
     IF (item->>'replaces') IS NULL OR item->>'replaces' !~ '^[0-9a-f]{64}$'
@@ -518,14 +584,17 @@ BEGIN
       OR item->>'end' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'ISO calendar dates required'; END IF;
     start_day := (item->>'start')::date;
     end_day := (item->>'end')::date;
-    IF end_day<=start_day OR (d.report_scope->>'cadence'='day' AND end_day<>start_day+1)
+    IF d.source_id='google_trends' THEN
+      PERFORM check_trends_bucket(d.report_scope,start_day,end_day,item);
+    ELSIF end_day<=start_day OR (d.report_scope->>'cadence'='day' AND end_day<>start_day+1)
       OR (d.report_scope->>'cadence'='month' AND (extract(day FROM start_day)<>1
       OR end_day<>start_day + interval '1 month')) THEN RAISE EXCEPTION 'invalid observation period'; END IF;
-    IF d.source_id='google_trends' AND (start_day>(d.report_scope->>'window_end')::date
-      OR end_day<=(d.report_scope->>'window_start')::date) THEN RAISE EXCEPTION 'bucket outside chart window'; END IF;
+
     period_range := daterange(start_day,end_day,'[)');
   ELSIF m.domain_kind<>'text' THEN RAISE EXCEPTION 'quantitative observation needs a period';
   END IF;
+  IF d.source_id<>'google_trends' AND item ?| ARRAY['bucket_label','reported_value'] THEN
+    RAISE EXCEPTION 'unexpected Trends receipt fields'; END IF;
   IF m.metric_id='keyword.demand_growth' AND (
      (s.qualifiers#>>'{current_period,start}')::date <> start_day OR
      (s.qualifiers#>>'{current_period,end}')::date <> end_day) THEN
@@ -542,7 +611,7 @@ BEGIN
   -- The registered dataset and series contracts are immutable. Only source
   -- identity fields enter this hash; receipts and values are stored separately.
   key := sha256(convert_to(jsonb_build_array(1,d.source_id,d.dataset_key,d.population,d.methodology,
-    d.upstream_id,d.reporting_zone,d.calendar,d.report_scope,m.metric_id,m.version,s.dimensions,s.qualifiers,
+    d.upstream_id,d.reporting_zone,d.calendar,d.report_scope,m.metric_id,m.version,s.statistical_dimensions,s.statistical_qualifiers,
     item->>'start',item->>'end')::text,'UTF8'));
   INSERT INTO observations(identity_key,identity_version,series_id,dataset_id,period)
     VALUES(key,1,s.series_id,d.dataset_id,period_range) ON CONFLICT DO NOTHING;
@@ -560,11 +629,14 @@ BEGIN
     IF rev>0 AND (a.vintage<=latest_vintage OR a.revision_approval IS NULL) THEN
       RAISE EXCEPTION 'stale, conflicting or unverified correction requires reconciliation';
     END IF;
+    IF rev>0 AND d.source_id='google_trends' AND body->>'state'<>'withdrawn'
+       AND body->>'quality'<>'qualified' THEN RAISE EXCEPTION 'revised Trends sample requires qualification'; END IF;
     rev := rev+1;
     INSERT INTO observation_revisions(identity_key,dataset_id,revision_no,import_id,content,replaces_identity)
       VALUES(key,d.dataset_id,rev,i.import_id,body,replaces);
   END IF;
-  INSERT INTO observation_receipts VALUES(i.import_id,d.dataset_id,pos,key,rev);
+  INSERT INTO observation_receipts(import_id,dataset_id,row_locator,identity_key,revision_no,bucket_label,reported_value)
+    VALUES(i.import_id,d.dataset_id,pos,key,rev,item->>'bucket_label',item->>'reported_value');
 END
 $$;
 
@@ -574,6 +646,8 @@ SET search_path = pg_catalog, marketing_hub, pg_temp SET timezone = 'UTC' AS $$
 DECLARE
   did uuid; a artifacts; d datasets; i imports; item jsonb; ordered jsonb; payload_hash bytea;
 BEGIN
+  IF current_setting('transaction_isolation')<>'read committed' THEN
+    RAISE EXCEPTION 'ingestion requires read committed isolation'; END IF;
   did := check_access(gid,aid,false);
   IF jsonb_typeof(batch) IS DISTINCT FROM 'array' OR jsonb_array_length(batch) NOT BETWEEN 1 AND 10000
      OR parser IS NULL OR parser !~ '^v[0-9]{1,5}(\.[0-9]{1,5}){0,2}$' THEN RAISE EXCEPTION 'invalid import batch'; END IF;
@@ -599,6 +673,7 @@ BEGIN
         SELECT FROM observation_revisions withdrawal WHERE withdrawal.import_id=i.import_id
         AND withdrawal.identity_key=replacement.replaces_identity AND withdrawal.content->>'state'='withdrawn'
       )) THEN RAISE EXCEPTION 'replacement needs a withdrawal in the same import'; END IF;
+  PERFORM check_access(gid,aid,false);
   RETURN i.import_id;
 END
 $$;
@@ -610,13 +685,17 @@ SELECT o.identity_key,o.identity_version,o.period,s.series_id,d.dataset_id,d.dat
        d.upstream_id,d.population,d.methodology,d.calendar,d.reporting_zone,d.report_scope,s.dimensions,s.qualifiers,
        s.metric_id,s.version,m.unit,coalesce(r.content->>'basis',m.basis) AS basis,m.rollup,r.revision_no,r.content,r.recorded_at,
        a.source_ref,a.edition,a.published_at,a.publication_date,a.collected_at,a.vintage,a.quality_flags,
-       rc.row_locator,r.replaces_identity,a.passage_locator,a.original_language,a.publisher
+       i.import_id,i.grant_id,i.parser_version,a.artifact_id,a.digest AS artifact_digest,a.method,
+       rc.row_locator,rc.bucket_label,rc.reported_value,r.replaces_identity,a.passage_locator,a.original_language,a.publisher
 FROM observation_revisions r JOIN observations o USING(identity_key)
 JOIN series s ON s.series_id=o.series_id JOIN datasets d ON d.dataset_id=s.dataset_id
 JOIN metric_definitions m ON m.metric_id=s.metric_id AND m.version=s.version
 JOIN imports i ON i.import_id=r.import_id JOIN artifacts a ON a.artifact_id=i.artifact_id
 JOIN observation_receipts rc ON rc.import_id=i.import_id AND rc.identity_key=r.identity_key
-WHERE NOT d.restricted AND NOT a.restricted AND a.delete_after>statement_timestamp();
+-- Rights are evaluated for each new analytical statement. A transaction-wide
+-- snapshot may predate a committed restriction, so it cannot release history.
+WHERE current_setting('transaction_isolation')='read committed'
+  AND NOT d.restricted AND NOT a.restricted AND a.delete_after>statement_timestamp();
 
 CREATE FUNCTION marketing_hub.observations_as_of(cutoff timestamptz)
 RETURNS SETOF marketing_hub.revision_history LANGUAGE sql STABLE SECURITY DEFINER
@@ -632,7 +711,8 @@ CREATE VIEW marketing_hub.current_observations AS SELECT * FROM observations_as_
 
 CREATE VIEW marketing_hub.approved_classifications WITH (security_barrier=true) AS
   SELECT DISTINCT c.* FROM series_classifications c JOIN current_observations o USING (series_id)
-  WHERE c.review_status='approved';
+  JOIN artifacts a ON a.artifact_id=c.evidence_artifact_id AND a.dataset_id=o.dataset_id
+  WHERE c.review_status='approved' AND NOT a.restricted AND a.delete_after>statement_timestamp();
 
 -- Only additive series with exact, complete observations on a contiguous
 -- partition can use this operation. Never combine multiple series or populations.
@@ -664,7 +744,8 @@ GRANT EXECUTE ON FUNCTION marketing_hub.sum_disjoint_series(uuid,daterange,times
 
 -- No base-table writes for collector or analyst. A schema reader from 028
 -- receives no grant on these objects. All internal definer helpers are private.
-REVOKE ALL ON FUNCTION marketing_hub.accept_import(uuid,uuid,text,jsonb),
+REVOKE ALL ON FUNCTION marketing_hub.dimension_identity(jsonb),marketing_hub.check_trends_bucket(jsonb,date,date,jsonb),
+  marketing_hub.accept_import(uuid,uuid,text,jsonb),
   marketing_hub.check_import_commit(),marketing_hub.observations_as_of(timestamptz),
   marketing_hub.record_measurement(imports,artifacts,datasets,jsonb),
   marketing_hub.validate_measurement(jsonb,metric_definitions,datasets,artifacts),
@@ -687,6 +768,6 @@ GRANT DELETE ON marketing_hub.source_categories,marketing_hub.source_methods TO 
 GRANT UPDATE (configuration_status,connection_status,last_verified_at,enabled) ON marketing_hub.data_sources TO mdh02_steward;
 GRANT UPDATE (revoked_at) ON marketing_hub.collection_grants TO mdh02_steward;
 GRANT UPDATE (restricted) ON marketing_hub.datasets, marketing_hub.artifacts TO mdh02_steward;
-GRANT UPDATE (review_status) ON marketing_hub.series_classifications TO mdh02_steward;
-GRANT EXECUTE ON FUNCTION marketing_hub.has_fields(jsonb,text[]) TO mdh02_steward;
+GRANT UPDATE (review_status,evidence_artifact_id) ON marketing_hub.series_classifications TO mdh02_steward;
+GRANT EXECUTE ON FUNCTION marketing_hub.has_fields(jsonb,text[]),marketing_hub.dimension_identity(jsonb) TO mdh02_steward;
 COMMIT;

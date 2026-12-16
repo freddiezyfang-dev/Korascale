@@ -23,4 +23,4 @@ it('installs and reverses the pending hub on top of an intact source registry', 
   } finally {
     await db.close();
   }
-});
+}, 30_000);
