@@ -2,7 +2,8 @@ import { WHATSAPP_URL } from '@/lib/contactChannels';
 import { INQUIRY_INTENTS, type InquiryIntent } from '@/lib/inquiries/types';
 import { isValidSubmissionIdFormat } from '@/lib/inquiries/submissionId';
 import { clearAnalyticsCookies, readConsent, saveConsent, type Choice } from './consent';
-import { initialReferrer, pageLocation, resolvePage, SITE_ORIGIN, type CatalogItem, type Page } from './pages';
+import { initialReferrer } from './referrals';
+import { pageLocation, resolvePage, SITE_ORIGIN, type CatalogItem, type Page } from './pages';
 import { analyticsMode, openTransport, type EventName, type Parameters, type Transport } from './transport';
 
 let catalog: CatalogItem | undefined;
@@ -10,13 +11,21 @@ let transport: Transport | undefined;
 let current: Page | undefined;
 let pageParams: Parameters = {};
 let deniedInMemory = false;
+let firstConsentedView = true;
 const leads = new Set<string>();
 export const PAGE_READY = 'korascale:analytics-page';
 
 export function registerCatalogItem(item: CatalogItem) {
   catalog = item;
   window.dispatchEvent(new Event(PAGE_READY));
-  return () => { if (catalog === item) catalog = undefined; };
+  return () => {
+    if (catalog !== item) return;
+    catalog = undefined;
+    // A replacement marker may register during this same commit (including Strict Mode).
+    queueMicrotask(() => {
+      if (!catalog && typeof window !== 'undefined') window.dispatchEvent(new Event(PAGE_READY));
+    });
+  };
 }
 
 function availablePage() {
@@ -59,7 +68,8 @@ export function syncAnalytics() {
   }
   if (current?.path === next.path) return true;
   const { path, ...context } = next;
-  const page_referrer = current ? SITE_ORIGIN + current.path : initialReferrer(document.referrer);
+  const page_referrer = current ? SITE_ORIGIN + current.path : firstConsentedView ? initialReferrer(document.referrer) : '';
+  firstConsentedView = false;
   current = next;
   pageParams = { ...context, site_language: 'en', page_title: next.page_type, page_referrer,
     page_location: pageLocation(path, window.location.search, process.env.NEXT_PUBLIC_GA_UTM_VALUES) };

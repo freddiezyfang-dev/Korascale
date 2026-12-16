@@ -20,6 +20,7 @@ export type CatalogItem = {
   id?: string;
   region?: string;
   journeyType?: string;
+  reviewed?: boolean;
 };
 
 const publicPages = new Set([
@@ -59,6 +60,7 @@ export function resolvePage(path: string, item?: CatalogItem): Page | undefined 
     if (path === prefix + item.slug) return { path, page_type: kind, destination: item.slug, business_unit: 'unknown' };
     return;
   }
+  if (item.reviewed !== true) return;
   const expected = kind === 'journey' ? '/journeys/' + item.slug :
     category && catalogSlug.test(category) && isCanonicalCategorySlug(category) && '/inspirations/' + category + '/' + item.slug;
   if (path !== expected) return;
@@ -78,7 +80,7 @@ const utmKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_cont
 export function pageLocation(path: string, query: string, approvedTokens = '') {
   const input = new URLSearchParams(query);
   const approved = new Set(['google', 'bing', 'instagram', 'facebook', 'linkedin', 'tiktok',
-    'newsletter', 'email', 'cpc', 'social', 'paid_social', 'organic', 'referral',
+    'chatgpt.com', 'newsletter', 'email', 'cpc', 'social', 'paid_social', 'organic', 'referral',
     ...approvedTokens.split(',').map(s => s.trim()).filter(Boolean)]);
   const url = new URL(path, SITE_ORIGIN);
   for (const key of utmKeys) {
@@ -88,14 +90,4 @@ export function pageLocation(path: string, query: string, approvedTokens = '') {
     }
   }
   return url.href;
-}
-
-export function initialReferrer(raw: string) {
-  try {
-    const url = new URL(raw);
-    // Only pass public referral domains. Discard paths, queries and tenant subdomains.
-    const sources = ['google.com', 'bing.com', 'instagram.com', 'facebook.com', 'linkedin.com', 'tiktok.com', 'baidu.com'];
-    const host = sources.find(domain => url.hostname === domain || url.hostname.endsWith('.' + domain));
-    return host ? 'https://' + host + '/' : '';
-  } catch { return ''; }
 }

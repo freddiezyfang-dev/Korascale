@@ -1,3 +1,4 @@
+import { isContentReviewed } from '@/lib/analytics/contentReview.server';
 import { AnalyticsContent } from '@/components/analytics/AnalyticsContent';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
@@ -127,6 +128,7 @@ export default async function DynamicJourneyPage({ params }: PageProps) {
     <>
       <AnalyticsContent
         kind="journey"
+        reviewed={isContentReviewed('journey', journey)}
         slug={resolveCanonicalJourneySlug(journey.slug || normalizedSlug)}
         id={String(journey.id)}
         region={journey.region}

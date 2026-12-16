@@ -2,6 +2,8 @@
 
 Production collection requires separate approval. The official web stream supplied for this task is **KoraScale Official Web**, stream ID `16553200791`, measurement ID `G-0X9F5QG7Q5`. The property owner must still verify the settings below in GA Admin.
 
+See the [independent review follow-up](./mkt-ga4-review.md) for content approvals, verified referrals, campaign registration, fixture and wire tests, owner settings and the release decision.
+
 ## Audit and coverage
 
 The feature starts from `main` at `10ff545`. On December 15, 2026 the HTTPS apex returned 307 to the www homepage, which returned 200. The root layout and public canonical URLs also use www. The repository and served homepage HTML contained no Google tag, GTM container or analytics consent manager. The existing privacy page described inquiry processing and marketing consent. It had no analytics preference or withdrawal control.
@@ -15,8 +17,8 @@ Every emitted event carries page context. Detail events fire alongside the page 
 | Event | Trigger and classification |
 | --- | --- |
 | `page_view` | First consented render and each different eligible pathname. Repeated effects, query edits, fragments, validation and modal open/close keep the current view. A reload is a new document view. |
-| `view_journey` | Active Journey resolved by the public page and matched to its canonical catalog slug. |
-| `view_inspiration` | Published article resolved in its canonical category. |
+| `view_journey` | Reviewed active Journey resolved by the public page and matched to its canonical catalog slug. |
+| `view_inspiration` | Reviewed published article resolved in its canonical category. |
 | `view_business_service` | Entry to `/solutions/corporate-travel` or `/solutions/corporate-travel-experiences`. |
 | `view_case_study` | Reserved. Attach to a published case-study entity when a detail route exists. |
 | `click_plan_trip` | Leisure planning button, journey departure request or internal link to the planning form. |

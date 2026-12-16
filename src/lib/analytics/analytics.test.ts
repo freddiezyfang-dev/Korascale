@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyticsMode, openTransport } from './transport';
-import { initialReferrer, pageLocation, resolvePage, SITE_ORIGIN } from './pages';
+import { initialReferrer } from './referrals';
+import { pageLocation, resolvePage, SITE_ORIGIN } from './pages';
 import { clearAnalyticsCookies, CONSENT_KEY } from './consent';
 import { submitInquiryClient } from '@/components/inquiries/submitInquiryClient';
 import { chooseAnalytics, inquiryClick, onInquiryCreated, registerCatalogItem, syncAnalytics } from './client';
@@ -25,15 +26,15 @@ describe('environment and reporting contract', () => {
   it('keeps only approved UTM values and drops arbitrary URLs, duplicate values and tenant identifiers', () => {
     const raw = '?utm_source=newsletter&utm_campaign=winter&utm_term=ZX1234567&utm_medium=email&utm_medium=sms&email=private%40example.com&gclid=123';
     expect(pageLocation('/contact', raw, 'newsletter,winter,email,sms')).toBe(SITE_ORIGIN + '/contact?utm_source=newsletter&utm_campaign=winter');
-    expect(initialReferrer('https://name.google.com/personal?email=private')).toBe('https://google.com/');
+    expect(initialReferrer('https://name.google.com/personal?email=private')).toBe('');
     expect(initialReferrer('https://name.example.com/')).toBe('');
   });
 
   it('requires a resolved catalog record, valid public path and an evidence-backed business unit', () => {
     expect(resolvePage('/journeys/alice')).toBeUndefined();
-    const article = { kind: 'inspiration', slug: 'china-guide', category: 'china-travel-planning', id: 'public-1' } as const;
+    const article = { kind: 'inspiration', reviewed: true, slug: 'china-guide', category: 'china-travel-planning', id: 'public-1' } as const;
     expect(resolvePage('/inspirations/china-travel-planning/china-guide', article)).toMatchObject({ business_unit: 'unknown', content_id: 'public-1' });
-    expect(resolvePage('/journeys/plateau', { kind: 'journey', slug: 'plateau', journeyType: 'Group Tours', region: payload.name, id: payload.email })).toEqual({
+    expect(resolvePage('/journeys/plateau', { kind: 'journey', reviewed: true, slug: 'plateau', journeyType: 'Group Tours', region: payload.name, id: payload.email })).toEqual({
       path: '/journeys/plateau', page_type: 'journey', business_unit: 'unknown', content_type: 'journey', content_slug: 'plateau',
     });
     for (const path of ['/admin', '/guest-portal', '/checkout', '/booking/test', '/auth/login', '/inspirations/%', '/solutions/healthcare-access-china']) {
@@ -90,7 +91,7 @@ describe('consented event delivery', () => {
     browser.location.search = '?q=personal';
     syncAnalytics();
     browser.location.pathname = '/journeys/plateau';
-    const detach = registerCatalogItem({ kind: 'journey', slug: 'plateau', journeyType: 'Deep Discovery', region: 'Southwest China' });
+    const detach = registerCatalogItem({ kind: 'journey', reviewed: true, slug: 'plateau', journeyType: 'Deep Discovery', region: 'Southwest China' });
     syncAnalytics();
     syncAnalytics();
     inquiryClick('journey_request', 'journey_detail');
@@ -104,6 +105,23 @@ describe('consented event delivery', () => {
     expect(events.map(e => e.name)).toEqual(['page_view', 'page_view', 'view_journey', 'click_plan_trip',
       'page_view', 'view_business_service', 'click_request_proposal', 'page_view']);
     expect(events.at(-1)?.params.page_referrer).toBe(SITE_ORIGIN + '/solutions/corporate-travel');
+  });
+
+  it('stops on a reclassified record at the same path and drops its pending receipt', () => {
+    browser.location.pathname = '/journeys/city-notes';
+    const item = { kind: 'journey', slug: 'city-notes' } as const;
+    registerCatalogItem({ ...item, reviewed: true });
+    chooseAnalytics('granted');
+    const receipt = onInquiryCreated('journey_request');
+    const remove = registerCatalogItem({ ...item, reviewed: false });
+    syncAnalytics();
+    receipt('KS-20261216-ABC001');
+    inquiryClick('journey_request', 'journey_detail');
+    remove();
+    browser.location.pathname = '/contact';
+    syncAnalytics();
+    expect(events.map(e => e.name)).toEqual(['page_view', 'view_journey', 'page_view']);
+    expect(events.at(-1)?.params.page_referrer).toBe('');
   });
 
   it('discards in-flight conversions on withdrawal, expiry or a changed page', () => {
