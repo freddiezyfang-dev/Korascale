@@ -187,6 +187,10 @@ it('initializes the isolated tag once with manual pageviews, then disables and r
     frame.onload!();
     const commands = win.dataLayer.map(args => Array.from(args));
     expect(commands.filter(args => args[0] === 'event')).toHaveLength(1);
+    const config = commands.find(args => args[0] === 'config');
+    expect(commands[1]).toEqual(['set', config?.[2]]);
+    expect(commands[1][1]).toMatchObject({ send_page_view: false, cookie_prefix: 'ksga', cookie_domain: 'www.korascale.com' });
+    expect(commands[2][0]).toBe('js');
     expect(commands).toContainEqual(['config', 'G-TESTONLY', expect.objectContaining({ send_page_view: false, allow_google_signals: false })]);
     expect(commands[0][2]).toMatchObject({ analytics_storage: 'granted', ad_user_data: 'denied' });
     expect(script.referrerPolicy).toBe('no-referrer');

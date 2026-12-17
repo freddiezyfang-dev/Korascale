@@ -43,12 +43,15 @@ export function openTransport(mode: Mode, allowed: () => boolean): Transport {
     };
     win.gtag('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied',
       ad_user_data: 'denied', ad_personalization: 'denied' });
+    // Destination initialization can precede the per-ID config in this isolated frame.
+    const settings = { send_page_view: false, allow_google_signals: false,
+      allow_ad_personalization_signals: false, cookie_prefix: 'ksga', cookie_domain: 'www.korascale.com',
+      cookie_path: '/', cookie_update: false, cookie_expires: 15552000 };
+    win.gtag('set', settings);
     win.gtag('js', new Date());
     const { page_location, page_referrer, page_title } = pending[0].params;
     win.gtag('set', { page_location, page_referrer, page_title });
-    win.gtag('config', mode.id, { send_page_view: false, allow_google_signals: false,
-      allow_ad_personalization_signals: false, cookie_prefix: 'ksga', cookie_domain: 'www.korascale.com',
-      cookie_path: '/', cookie_update: false, cookie_expires: 15552000 });
+    win.gtag('config', mode.id, settings);
     send = (name, params) => {
       if (name === 'page_view') {
         win.gtag('set', { page_location: params.page_location, page_referrer: params.page_referrer, page_title: params.page_title });
