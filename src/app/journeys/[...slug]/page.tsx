@@ -1,3 +1,5 @@
+import { isContentReviewed } from '@/lib/analytics/contentReview.server';
+import { AnalyticsContent } from '@/components/analytics/AnalyticsContent';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -12,6 +14,7 @@ import { getJourneyBySlugForPage } from '@/lib/journeyServer';
 import { getJourneySlugRedirect } from '@/lib/journeyNormalization/redirects';
 import { pickFirstValidImagePath } from '@/lib/imageUtils';
 import { buildJourneyDetailUrl, getJourneyDisplayTitle, getJourneySeoMetaDescription } from '@/lib/journeySeo.server';
+import { resolveCanonicalJourneySlug } from '@/lib/journeyNormalization/sitemap';
 import type { Journey } from '@/types';
 
 const SITE_URL = 'https://www.korascale.com';
@@ -123,6 +126,14 @@ export default async function DynamicJourneyPage({ params }: PageProps) {
 
   return (
     <>
+      <AnalyticsContent
+        kind="journey"
+        reviewed={isContentReviewed('journey', journey)}
+        slug={resolveCanonicalJourneySlug(journey.slug || normalizedSlug)}
+        id={String(journey.id)}
+        region={journey.region}
+        journeyType={journey.journeyType}
+      />
       <JourneyDetailServerSections journey={journey} />
       <Suspense fallback={null}>
         <JourneyDetailClearCacheEffect normalizedSlug={normalizedSlug} />

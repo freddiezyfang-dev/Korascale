@@ -1,5 +1,6 @@
 'use client';
 
+import { inquiryClick } from '@/lib/analytics/client';
 import Link from 'next/link';
 import { useState } from 'react';
 
@@ -102,6 +103,7 @@ export function TourismPageCta({
 			return;
 		}
 		if (resolvedInquiry) {
+			inquiryClick(resolvedInquiry.intent, 'page_end');
 			setIsModalOpen(true);
 		}
 	};

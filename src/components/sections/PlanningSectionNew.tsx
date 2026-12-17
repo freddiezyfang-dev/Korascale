@@ -1,5 +1,6 @@
 'use client';
 
+import { inquiryClick } from '@/lib/analytics/client';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 
@@ -61,7 +62,10 @@ export default function PlanningSectionNew({ sourceType = 'direct' }: PlanningSe
                   variant="primary"
                   size="lg"
                   className="bg-[#1e3b32] text-white px-8 py-3 rounded-lg font-body font-medium uppercase text-xs tracking-widest hover:bg-[#1a342c] transition-all duration-300 w-full md:w-auto"
-                  onClick={() => setIsModalOpen(true)}
+                  onClick={() => {
+                    inquiryClick('custom_journey', 'planning');
+                    setIsModalOpen(true);
+                  }}
                 >
                   MAKE AN ENQUIRY
                 </Button>

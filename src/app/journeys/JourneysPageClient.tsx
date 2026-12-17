@@ -1,5 +1,6 @@
 'use client';
 
+import { inquiryClick } from '@/lib/analytics/client';
 import Link from 'next/link';
 import { useState, useMemo } from 'react';
 import { Container, Section, Heading, Text, Button, Card, Breadcrumb } from '@/components/common';
@@ -365,7 +366,10 @@ export default function JourneysPageClient({ initialJourneys }: JourneysPageClie
 								variant="primary" 
 								size="lg" 
 								className="bg-transparent border-2 border-white text-white px-8 py-3 rounded-lg font-body text-sm hover:bg-white hover:text-tertiary transition-all duration-300"
-								onClick={() => setIsPlanTripModalOpen(true)}
+								onClick={() => {
+									inquiryClick('custom_journey', 'hero');
+									setIsPlanTripModalOpen(true);
+								}}
 							>
 								EXPLORE NOW
 							</Button>

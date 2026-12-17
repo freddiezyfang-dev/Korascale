@@ -1,5 +1,6 @@
 'use client';
 
+import { inquiryClick } from '@/lib/analytics/client';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
@@ -89,7 +90,10 @@ export default function ArticlePrimaryCta({
                 className={styles.primaryLink}
                 data-cta-primary
                 {...trackingProps}
-                onClick={() => setIsPlanModalOpen(true)}
+                onClick={() => {
+                  if (inquiryConfig) inquiryClick(inquiryConfig.intent === 'corporate_visit' ? 'corporate_visit' : 'custom_journey', 'article');
+                  setIsPlanModalOpen(true);
+                }}
               >
                 {cta.primaryLabel}
               </button>
