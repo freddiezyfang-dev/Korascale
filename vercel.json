@@ -1,4 +1,7 @@
 {
+  "git": {
+    "deploymentEnabled": { "codex/sec-booking-01b": false }
+  },
   "functions": {
     "src/app/api/data/route.ts": {
       "maxDuration": 30

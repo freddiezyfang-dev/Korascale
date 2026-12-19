@@ -2,20 +2,27 @@ import { NextRequest, NextResponse } from 'next/server';
 import { enforceAdminWrite } from '@/lib/auth/requireAdmin.server';
 import { query } from '@/lib/db';
 
+function reply(data: unknown, status = 200) {
+  return NextResponse.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
+}
+
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const guard = await enforceAdminWrite(request);
-  if (!guard.ok) return guard.response;
-
   try {
+    const guard = await enforceAdminWrite(request);
+    if (!guard.ok) {
+      guard.response.headers.set('Cache-Control', 'private, no-store');
+      return guard.response;
+    }
+
     const { id } = await context.params;
     const body = await request.json();
     const { status } = body;
 
     if (!status) {
-      return NextResponse.json({ error: 'Missing status' }, { status: 400 });
+      return reply({ error: 'Missing status' }, 400);
     }
 
     if (status === 'PROCESSED' || status === '已处理') {
@@ -24,9 +31,9 @@ export async function PATCH(
         [id]
       );
       if (rows.length === 0) {
-        return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+        return reply({ error: 'Booking not found' }, 404);
       }
-      return NextResponse.json(rows[0]);
+      return reply(rows[0]);
     }
 
     const { rows } = await query(
@@ -34,14 +41,11 @@ export async function PATCH(
       [String(status), id]
     );
     if (rows.length === 0) {
-      return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+      return reply({ error: 'Booking not found' }, 404);
     }
-    return NextResponse.json(rows[0]);
-  } catch (error) {
-    console.error('[API bookings PATCH]', error);
-    return NextResponse.json(
-      { error: 'Failed to update booking' },
-      { status: 500 }
-    );
+    return reply(rows[0]);
+  } catch {
+    console.error({ event: 'booking.update', outcome: 'failed' });
+    return reply({ error: 'Failed to update booking' }, 500);
   }
 }

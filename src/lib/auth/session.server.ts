@@ -100,10 +100,10 @@ export async function getAuthenticatedUser(): Promise<AuthUser | null> {
 
 	const tokenHash = hashSessionToken(token);
 	const { rows } = await query<
-		DbUserRow & { expires_at: string; revoked_at: string | null; last_used_at: string }
+		Pick<DbUserRow, 'id' | 'email' | 'name' | 'role'> & { expires_at: string; revoked_at: string | null; last_used_at: string }
 	>(
 		`
-    SELECT u.id, u.email, u.name, u.role, u.password_hash,
+    SELECT u.id, u.email, u.name, u.role,
            s.expires_at, s.revoked_at, s.last_used_at
     FROM admin_sessions s
     INNER JOIN users u ON u.id = s.user_id
@@ -117,7 +117,8 @@ export async function getAuthenticatedUser(): Promise<AuthUser | null> {
 
 	const row = rows[0];
 	if (row.revoked_at) return null;
-	if (new Date(row.expires_at).getTime() <= Date.now()) return null;
+	const expiresAt = new Date(row.expires_at).getTime();
+	if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
 
 	const lastUsedAt = row.last_used_at ? new Date(row.last_used_at).getTime() : 0;
 	const oneHourAgo = Date.now() - 60 * 60 * 1000;
