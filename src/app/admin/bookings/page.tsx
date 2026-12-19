@@ -7,36 +7,42 @@ import { Container, Section, Heading, Text, Card, Button } from '@/components/co
 import { useUser } from '@/context/UserContext';
 import { Calendar, User, Mail, MapPin, DollarSign, CheckCircle, Clock, X, Phone, Globe, Heart, MessageSquare } from 'lucide-react';
 
-interface BookingRow {
+interface BookingSummary {
   id: string;
   customer_name: string;
-  customer_email: string;
-  customer_phone: string | null;
-  journey_id: string;
   journey_slug: string;
   journey_title: string | null;
   selected_date: string;
   adults: number;
   children: number;
   final_price: string;
+  status: string;
+  submitted_at: string;
+}
+
+interface BookingDetails extends BookingSummary {
+  customer_email: string;
+  customer_phone: string | null;
+  journey_id: string;
   special_requests: string | null;
   first_time_china?: string | null;
   traveled_developing_regions?: string | null;
   what_matters_most?: string | null;
   departure_city?: string | null;
-  status: string;
-  submitted_at: string;
   processed_at: string | null;
-  created_at: string;
 }
 
 export default function AdminBookingsPage() {
   const { user } = useUser();
   const router = useRouter();
-  const [bookings, setBookings] = useState<BookingRow[]>([]);
+  const [bookings, setBookings] = useState<BookingSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [selectedBooking, setSelectedBooking] = useState<BookingRow | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedBooking, setSelectedBooking] = useState<BookingDetails | null>(null);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     if (!user) {
@@ -47,45 +53,62 @@ export default function AdminBookingsPage() {
       router.push('/');
       return;
     }
-    fetch('/api/bookings')
-      .then((res) => {
-        if (!res.ok) {
-          console.error('[Admin Bookings] API error:', res.status, res.statusText);
-          return res.json().then(err => {
-            throw new Error(err.error || `API error: ${res.status}`);
-          });
+    const controller = new AbortController();
+    setLoading(true);
+    setNotice('');
+    setBookings([]);
+    setHasMore(false);
+    fetch(`/api/bookings?page=${page}`, { cache: 'no-store', signal: controller.signal })
+      .then(async res => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (!controller.signal.aborted) {
+          setBookings(data.bookings);
+          setHasMore(data.hasMore);
         }
-        return res.json();
       })
-      .then((data) => {
-        console.log('[Admin Bookings] Received data:', data);
-        setBookings(data.bookings || []);
-      })
-      .catch((error) => {
-        console.error('[Admin Bookings] Fetch error:', error);
-        alert(`Failed to load bookings: ${error.message}`);
-      })
-      .finally(() => setLoading(false));
-  }, [user, router]);
+      .catch(() => { if (!controller.signal.aborted) setNotice('Unable to load bookings.'); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [user, router, page]);
 
-  const markProcessed = (id: string) => {
-    setUpdatingId(id);
-    fetch(`/api/bookings/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'PROCESSED' }),
-    })
-      .then((res) => res.json())
-      .then(() => {
-        setBookings((prev) =>
-          prev.map((b) =>
-            b.id === id
-              ? { ...b, status: 'PROCESSED', processed_at: new Date().toISOString() }
-              : b
-          )
-        );
+  useEffect(() => {
+    setSelectedBooking(null);
+    if (!selectedId || !user?.isAdmin) return;
+    const controller = new AbortController();
+    setNotice('');
+    fetch(`/api/bookings?id=${encodeURIComponent(selectedId)}`, { cache: 'no-store', signal: controller.signal })
+      .then(async res => {
+        if (!res.ok) throw new Error();
+        const { bookings } = await res.json();
+        if (!bookings[0]) throw new Error();
+        if (!controller.signal.aborted) setSelectedBooking(bookings[0]);
       })
-      .finally(() => setUpdatingId(null));
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setSelectedId(null);
+          setNotice('Unable to load booking details.');
+        }
+      });
+    return () => controller.abort();
+  }, [user, selectedId]);
+
+  const markProcessed = async (id: string) => {
+    setUpdatingId(id);
+    setNotice('');
+    try {
+      const response = await fetch(`/api/bookings/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'PROCESSED' }),
+      });
+      if (!response.ok) throw new Error();
+      setBookings(prev => prev.map(b => b.id === id ? { ...b, status: 'PROCESSED' } : b));
+    } catch {
+      setNotice('Unable to update booking status.');
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   const formatDate = (d: string) => {
@@ -124,9 +147,11 @@ export default function AdminBookingsPage() {
             </div>
           </div>
 
+          {notice && <p role="alert">{notice}</p>}
+          {selectedId && !selectedBooking && <p role="status">Loading booking details...</p>}
           {loading ? (
             <Text className="text-gray-500">Loading...</Text>
-          ) : bookings.length === 0 ? (
+          ) : bookings.length === 0 && !notice ? (
             <Card className="p-8 text-center">
               <Text className="text-gray-500">No bookings yet.</Text>
             </Card>
@@ -136,10 +161,9 @@ export default function AdminBookingsPage() {
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200">
                     <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Customer</th>
-                    <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Contact</th>
                     <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Journey</th>
                     <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Date / Guests</th>
-                    <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Price</th>
+                    <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Submitted price</th>
                     <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Submitted</th>
                     <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Status</th>
                     <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Action</th>
@@ -150,23 +174,12 @@ export default function AdminBookingsPage() {
                     <tr 
                       key={b.id} 
                       className="border-b border-gray-100 hover:bg-gray-50/50 cursor-pointer transition-colors"
-                      onClick={() => setSelectedBooking(b)}
+                      onClick={() => setSelectedId(b.id)}
                     >
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
                           <User className="w-4 h-4 text-gray-400" />
-                          <span className="font-medium text-gray-900">{b.customer_name}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2 text-sm">
-                            <Mail className="w-4 h-4 text-gray-400" />
-                            {b.customer_email}
-                          </div>
-                          {b.customer_phone && (
-                            <div className="text-sm text-gray-500">{b.customer_phone}</div>
-                          )}
+                          <button type="button" className="font-medium text-gray-900" onClick={() => setSelectedId(b.id)}>{b.customer_name}</button>
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -225,14 +238,20 @@ export default function AdminBookingsPage() {
               </table>
             </div>
           )}
+          {(page > 0 || hasMore) && (
+            <nav aria-label="Booking pages" className="mt-4 flex gap-3">
+              <Button variant="outline" disabled={loading || page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+              <Button variant="outline" disabled={loading || !hasMore} onClick={() => setPage(page + 1)}>Next</Button>
+            </nav>
+          )}
         </Container>
       </Section>
 
       {/* Booking 详情弹窗 */}
-      {selectedBooking && (
+      {selectedBooking && selectedBooking.id === selectedId && (
         <div 
           className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-          onClick={() => setSelectedBooking(null)}
+          onClick={() => setSelectedId(null)}
         >
           <div 
             className="bg-white rounded-lg shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto"
@@ -242,7 +261,7 @@ export default function AdminBookingsPage() {
             <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between z-10">
               <Heading level={2} className="text-2xl font-bold">Booking Details</Heading>
               <button
-                onClick={() => setSelectedBooking(null)}
+                onClick={() => setSelectedId(null)}
                 className="p-2 hover:bg-gray-100 rounded-full transition-colors"
                 aria-label="Close"
               >
@@ -333,7 +352,7 @@ export default function AdminBookingsPage() {
                   <div>
                     <Text className="text-sm text-gray-500 mb-1 flex items-center gap-1">
                       <DollarSign className="w-4 h-4" />
-                      Final Price
+                      Submitted price
                     </Text>
                     <Text className="text-xl font-bold text-[#1e3b32]">
                       ${Number(selectedBooking.final_price).toLocaleString('en-US', { minimumFractionDigits: 2 })}
@@ -423,7 +442,7 @@ export default function AdminBookingsPage() {
                     disabled={updatingId === selectedBooking.id}
                     onClick={() => {
                       markProcessed(selectedBooking.id);
-                      setSelectedBooking(null);
+                      setSelectedId(null);
                     }}
                     className="flex-1"
                   >
@@ -432,7 +451,7 @@ export default function AdminBookingsPage() {
                 )}
                 <Button
                   variant="outline"
-                  onClick={() => setSelectedBooking(null)}
+                  onClick={() => setSelectedId(null)}
                   className="flex-1"
                 >
                   Close

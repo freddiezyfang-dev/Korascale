@@ -27,39 +27,12 @@ function getPool(): Pool {
         normalizedUrl.searchParams.set('connect_timeout', '30');
       }
       connectionString = normalizedUrl.toString();
-    } catch (normalizeError) {
-      console.warn('[DB] Failed to normalize connection string params:', String(normalizeError));
-    }
-
-    // 解析连接字符串以诊断问题（不显示密码）
-    try {
-      const url = new URL(connectionString);
-      const isNeon = url.hostname.includes('neon.tech');
-      const hasPooler = url.hostname.includes('-pooler');
-      const hasPgbouncerParam = url.searchParams.get('pgbouncer') === 'true';
-      console.log('[DB] Connection string parsed:', {
-        protocol: url.protocol,
-        hostname: url.hostname,
-        port: url.port || 'default',
-        pathname: url.pathname,
-        username: url.username || 'N/A',
-        hasPassword: !!url.password,
-        search: url.search || 'none',
-        usingEnv: process.env.NEON_POSTGRES_URL ? 'NEON_POSTGRES_URL' : 'POSTGRES_URL',
-        isNeon,
-        hasPooler,
-        hasPgbouncerParam,
-      });
-
-      if (isNeon && !hasPooler) {
-        console.warn('[DB] Neon connection string does not appear to use a pooled host (-pooler). This can cause connection exhaustion and slow 504 responses.');
+      if (normalizedUrl.hostname.endsWith('.neon.tech') && !normalizedUrl.hostname.includes('-pooler')) {
+        console.warn({ event: 'db.connection', outcome: 'unpooled' });
       }
-    } catch (parseError) {
-      console.error('[DB] Failed to parse connection string:', {
-        error: String(parseError),
-        connectionStringLength: connectionString.length,
-        connectionStringPrefix: connectionString.substring(0, 50),
-      });
+    } catch {
+      // The driver can also parse connection strings that are not URLs.
+      console.warn({ event: 'db.connection', outcome: 'unparsed' });
     }
 
     // 在无证书的 serverless 环境中关闭严格校验证书
@@ -85,11 +58,8 @@ export async function query<T extends QueryResultRow = any>(text: string, params
     const dbPool = getPool();
     return await dbPool.query<T>(text, params);
   } catch (error) {
-    console.error('[DB Query Error]', {
-      query: text.substring(0, 100),
-      error: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined,
-    });
+    // Driver messages, SQL and stacks can contain submitted values.
+    console.error({ event: 'db.query', outcome: 'failed' });
     throw error;
   }
 }

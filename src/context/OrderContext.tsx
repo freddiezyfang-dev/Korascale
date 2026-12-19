@@ -57,8 +57,8 @@ export const OrderProvider: React.FC<OrderProviderProps> = ({ children }) => {
           const ordersData = JSON.parse(storedOrders);
           setOrders(ordersData);
         }
-      } catch (error) {
-        console.error('Error loading orders from storage:', error);
+      } catch {
+        console.error('Error loading orders from storage');
       }
     };
 
@@ -69,8 +69,8 @@ export const OrderProvider: React.FC<OrderProviderProps> = ({ children }) => {
   const saveOrdersToStorage = (ordersData: Order[]) => {
     try {
       localStorage.setItem('orders', JSON.stringify(ordersData));
-    } catch (error) {
-      console.error('Error saving orders to storage:', error);
+    } catch {
+      console.error('Error saving orders to storage');
     }
   };
 
@@ -93,7 +93,6 @@ export const OrderProvider: React.FC<OrderProviderProps> = ({ children }) => {
     setOrders(updatedOrders);
     saveOrdersToStorage(updatedOrders);
 
-    console.log('New order created:', newOrder);
     return newOrder.id;
   };
 
@@ -103,7 +102,6 @@ export const OrderProvider: React.FC<OrderProviderProps> = ({ children }) => {
     );
     setOrders(updatedOrders);
     saveOrdersToStorage(updatedOrders);
-    console.log(`Order ${orderId} status updated to:`, status);
   };
 
   const updatePaymentStatus = (orderId: string, paymentStatus: Order['paymentStatus']) => {
@@ -112,7 +110,6 @@ export const OrderProvider: React.FC<OrderProviderProps> = ({ children }) => {
     );
     setOrders(updatedOrders);
     saveOrdersToStorage(updatedOrders);
-    console.log(`Order ${orderId} payment status updated to:`, paymentStatus);
   };
 
   const getOrderById = (orderId: string): Order | undefined => {

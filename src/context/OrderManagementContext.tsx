@@ -61,8 +61,8 @@ export const OrderManagementProvider: React.FC<OrderManagementProviderProps> = (
           }));
           setLoginRecords(parsedRecords);
         }
-      } catch (error) {
-        console.error('Error loading data from storage:', error);
+      } catch {
+        console.error('Error loading data from storage');
       } finally {
         setIsLoading(false);
       }
@@ -75,16 +75,16 @@ export const OrderManagementProvider: React.FC<OrderManagementProviderProps> = (
   const saveOrders = (newOrders: Order[]) => {
     try {
       localStorage.setItem('orders', JSON.stringify(newOrders));
-    } catch (error) {
-      console.error('Error saving orders to storage:', error);
+    } catch {
+      console.error('Error saving orders to storage');
     }
   };
 
   const saveLoginRecords = (newRecords: UserLoginRecord[]) => {
     try {
       localStorage.setItem('loginRecords', JSON.stringify(newRecords));
-    } catch (error) {
-      console.error('Error saving login records to storage:', error);
+    } catch {
+      console.error('Error saving login records to storage');
     }
   };
 
@@ -100,7 +100,6 @@ export const OrderManagementProvider: React.FC<OrderManagementProviderProps> = (
     setOrders(updatedOrders);
     saveOrders(updatedOrders);
     
-    console.log('Order added:', newOrder);
     return newOrder;
   };
 
@@ -131,7 +130,6 @@ export const OrderManagementProvider: React.FC<OrderManagementProviderProps> = (
     setOrders(updatedOrders);
     saveOrders(updatedOrders);
     
-    console.log(`Order ${orderId} status updated to ${status}`);
   };
 
   const addLoginRecord = (recordData: Omit<UserLoginRecord, 'id'>) => {
@@ -144,7 +142,6 @@ export const OrderManagementProvider: React.FC<OrderManagementProviderProps> = (
     setLoginRecords(updatedRecords);
     saveLoginRecords(updatedRecords);
     
-    console.log('Login record added:', newRecord);
   };
 
   const updateLogoutRecord = (userId: string) => {
@@ -158,7 +155,6 @@ export const OrderManagementProvider: React.FC<OrderManagementProviderProps> = (
     setLoginRecords(updatedRecords);
     saveLoginRecords(updatedRecords);
     
-    console.log(`Logout record updated for user ${userId}`);
   };
 
   const getOrdersByUser = (userId: string) => {
